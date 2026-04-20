@@ -243,8 +243,27 @@ export default function Dashboard() {
   }, [baseStudents, selectedCategory, searchQuery]);
 
   const handlePrintList = () => {
-    if (!data || !categoryTotals) return;
-    const html = buildListHtml(displayStudents, data.categories, categoryTotals, selectedNiveau, selectedClasse, selectedCategory);
+    if (!data) return;
+    
+    const printTotals: Record<string, number> = {};
+    data.categories.forEach(cat => printTotals[cat] = 0);
+    
+    displayStudents.forEach(student => {
+      Object.entries(student.counts).forEach(([cat, val]) => {
+        if (printTotals[cat] !== undefined) {
+          printTotals[cat] += val;
+        }
+      });
+    });
+    
+    const filteredPrintTotals: { category: string, total: number }[] = [];
+    data.categories.forEach(cat => {
+      if (printTotals[cat] > 0) {
+        filteredPrintTotals.push({ category: cat, total: printTotals[cat] });
+      }
+    });
+
+    const html = buildListHtml(displayStudents, data.categories, filteredPrintTotals, selectedNiveau, selectedClasse, selectedCategory);
     printHtml(html);
   };
 
