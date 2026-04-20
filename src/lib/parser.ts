@@ -1,171 +1,124 @@
-import { startOfDay, format } from 'date-fns';
 import * as ExcelJS from 'exceljs';
 
-export type RetardType = 'Matin' | 'Après-midi' | 'Cours';
-
-export type ProcessedRecord = {
-  id: string;
-  classe: string;
-  niveau: string;
-  nom: string;
-  debut: Date;
-  amPm: string;
-  heureArrivee: string | undefined;
-  retardType: RetardType;
-  justification: string;
-};
-
 export type StudentStats = {
+  matricule: string;
   nom: string;
   lastName: string;
   classe: string;
   niveau: string;
-  totalRetards: number;
-  counts: { Matin: number; 'Après-midi': number; Cours: number };
-  records: ProcessedRecord[];
+  counts: Record<string, number>;
+  total: number;
 };
 
-function parseExcelDate(dateVal: any): Date | null {
-  if (!dateVal) return null;
-  if (dateVal instanceof Date) return dateVal;
-  if (typeof dateVal === 'number') {
-    const date = new Date((dateVal - (25567 + 2)) * 86400 * 1000);
-    return new Date(date.getTime() + date.getTimezoneOffset() * 60000);
-  }
-  return null;
-}
+export type ParsedData = {
+  categories: string[];
+  students: StudentStats[];
+};
 
-export async function parseExcelFile(file: File): Promise<ProcessedRecord[]> {
+export async function parseExcelFile(file: File): Promise<ParsedData> {
   const buffer = await file.arrayBuffer();
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(buffer);
   
   const worksheet = workbook.worksheets[0];
   const headerRow = worksheet.getRow(1);
-  const headers: Record<string, number> = {};
-  headerRow.eachCell((cell, colNumber) => {
-    headers[cell.value?.toString().trim() || ''] = colNumber;
+  
+  const headers: string[] = [];
+  headerRow.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+    headers[colNumber - 1] = cell.value?.toString().trim() || '';
   });
 
-  const rawRecords: any[] = [];
+  const matriculeIdx = headers.findIndex(h => h.toLowerCase().includes('matricule'));
+  const etudiantIdx = headers.findIndex(h => h.toLowerCase().includes('étudiant') || h.toLowerCase() === 'nom');
+  const niveauIdx = headers.findIndex(h => h.toLowerCase() === 'niveau');
+  const classeIdx = headers.findIndex(h => h.toLowerCase() === 'classe');
+
+  const staticCols = [matriculeIdx, etudiantIdx, niveauIdx, classeIdx].filter(i => i !== -1);
+  const lastStaticCol = staticCols.length > 0 ? Math.max(...staticCols) : 1; // Default to 1 (col 2) if nothing found
+
+  const categories: string[] = [];
+  const categoryCols: number[] = [];
+
+  headers.forEach((h, idx) => {
+    if (idx > lastStaticCol && h) {
+      categories.push(h);
+      categoryCols.push(idx + 1); // exceljs is 1-based
+    }
+  });
+
+  const isFlat = niveauIdx !== -1 && classeIdx !== -1;
+
+  const students: StudentStats[] = [];
+  let currentNiveau = 'Inconnu';
+  let currentClasse = 'Inconnu';
 
   worksheet.eachRow((row, rowNumber) => {
-    if (rowNumber === 1) return;
-    const getValue = (name: string) => {
-      const col = headers[name];
-      return col ? row.getCell(col).value : undefined;
-    };
+    if (rowNumber === 1) return; // Skip header
 
-    const ref = String(getValue('Ref') || '').trim();
-    if (!/^\d{4,5}$/.test(ref)) return;
+    const col1 = row.getCell(1).value?.toString().trim() || '';
 
-    const debut = parseExcelDate(getValue('Début'));
-    if (!debut) return;
-
-    const justification = String(getValue('Justification') || '');
-    const heureArrivee = getValue("Heure d'arrivée");
-    
-    // CRITICAL FILTER: Keep ONLY explicitly marked Retards or those with an arrival time
-    const hasArrivalTime = heureArrivee !== undefined && heureArrivee !== null && String(heureArrivee).trim() !== '';
-    const isRetardJustif = justification.toLowerCase().includes('retard');
-    
-    if (!hasArrivalTime && !isRetardJustif) return;
-
-    rawRecords.push({
-      classe: String(getValue('Classe') || 'Inconnu'),
-      niveau: String(getValue('Niveau') || 'Inconnu'),
-      nom: String(getValue('Nom') || 'Inconnu'),
-      debut,
-      amPm: String(getValue('AM/PM') || 'AM-PM'),
-      heureArrivee: hasArrivalTime ? String(heureArrivee) : undefined,
-      justification
-    });
-  });
-
-  // Group to avoid duplicates on same half-day if any
-  const grouped = new Map<string, any[]>();
-  rawRecords.forEach(rec => {
-    const dayStr = format(rec.debut, 'yyyy-MM-dd');
-    const key = `${rec.nom}|${dayStr}|${rec.amPm.includes('AM') ? 'AM' : 'PM'}`;
-    if (!grouped.has(key)) grouped.set(key, []);
-    grouped.get(key)!.push(rec);
-  });
-
-  const processed: ProcessedRecord[] = [];
-
-  grouped.forEach((rows, key) => {
-    const [nom, dayStr, period] = key.split('|');
-    const first = rows[0];
-    const day = startOfDay(new Date(dayStr));
-
-    let type: RetardType = 'Cours';
-    let arrivalTime: string | undefined = undefined;
-
-    const withTime = rows.find(r => typeof r.heureArrivee === 'string');
-    if (withTime && typeof withTime.heureArrivee === 'string') {
-      const timeStr = withTime.heureArrivee;
-      arrivalTime = timeStr;
-      const hour = parseInt(timeStr.split(':')[0]);
-      if (hour < 11) type = 'Matin';
-      else if (hour >= 12) type = 'Après-midi';
-      else type = 'Cours';
-    } else {
-      type = 'Cours';
+    if (!isFlat) {
+      // Check for hierarchy rows
+      if (col1.toLowerCase().startsWith('niveau:')) {
+        currentNiveau = col1.replace(/niveau\s*:/i, '').trim();
+        return;
+      }
+      if (col1.toLowerCase().startsWith('classe:')) {
+        currentClasse = col1.replace(/classe\s*:/i, '').trim();
+        return;
+      }
     }
 
-    processed.push({
-      id: key,
-      classe: first.classe,
-      niveau: first.niveau,
-      nom: first.nom,
-      debut: day,
-      amPm: period === 'AM' ? 'AM' : 'PM',
-      heureArrivee: arrivalTime,
-      retardType: type,
-      justification: rows.map(r => r.justification).filter((v,i,a) => v && a.indexOf(v) === i).join(', ')
+    const matriculeVal = matriculeIdx !== -1 ? row.getCell(matriculeIdx + 1).value?.toString().trim() || '' : col1;
+    const etudiantVal = etudiantIdx !== -1 ? row.getCell(etudiantIdx + 1).value?.toString().trim() || '' : row.getCell(2).value?.toString().trim() || '';
+
+    // It's a student row only if it has a matricule and a name
+    if (!matriculeVal || !etudiantVal || etudiantVal === '') return;
+
+    if (isFlat) {
+      currentNiveau = row.getCell(niveauIdx + 1).value?.toString().trim() || 'Inconnu';
+      currentClasse = row.getCell(classeIdx + 1).value?.toString().trim() || 'Inconnu';
+    }
+
+    const counts: Record<string, number> = {};
+    let total = 0;
+
+    categories.forEach((cat, idx) => {
+      const colNum = categoryCols[idx];
+      const cellVal = row.getCell(colNum).value;
+      const num = parseInt(cellVal?.toString() || '0', 10);
+      const val = isNaN(num) ? 0 : num;
+      counts[cat] = val;
+      total += val;
+    });
+
+    let rawName = etudiantVal.replace(/\(.*?\)/g, '').trim();
+    rawName = rawName.replace(/\s+/g, ' ');
+
+    const parts = rawName.split(' ');
+    const lastName = parts.length > 1 ? parts.slice(1).join(' ') : parts[0];
+
+    students.push({
+      matricule: matriculeVal,
+      nom: rawName,
+      lastName: lastName.toLowerCase(),
+      classe: currentClasse,
+      niveau: currentNiveau,
+      counts,
+      total
     });
   });
 
-  return processed;
+  return { categories, students };
 }
 
 export function filterRecords(
-  records: ProcessedRecord[],
-  filters: { niveau?: string; classe?: string; startDate?: Date; endDate?: Date; }
-): ProcessedRecord[] {
-  return records.filter(r => {
-    if (filters.niveau && r.niveau !== filters.niveau) return false;
-    if (filters.classe && r.classe !== filters.classe && filters.classe !== 'Toutes') return false;
-    if (filters.startDate && filters.endDate) {
-      if (r.debut < filters.startDate || r.debut > filters.endDate) return false;
-    }
+  students: StudentStats[],
+  filters: { niveau?: string; classe?: string; }
+): StudentStats[] {
+  return students.filter(s => {
+    if (filters.niveau && s.niveau !== filters.niveau) return false;
+    if (filters.classe && s.classe !== filters.classe && filters.classe !== 'Toutes') return false;
     return true;
   });
-}
-
-export function computeStats(records: ProcessedRecord[]): StudentStats[] {
-  const statsMap = new Map<string, StudentStats>();
-
-  records.forEach(r => {
-    if (!statsMap.has(r.nom)) {
-      const parts = r.nom.split(' ');
-      const lastName = parts.length > 1 ? parts.slice(1).join(' ') : parts[0];
-      statsMap.set(r.nom, {
-        nom: r.nom,
-        lastName: lastName.toLowerCase(),
-        classe: r.classe,
-        niveau: r.niveau,
-        totalRetards: 0,
-        counts: { Matin: 0, 'Après-midi': 0, Cours: 0 },
-        records: []
-      });
-    }
-
-    const stat = statsMap.get(r.nom)!;
-    stat.totalRetards += 1;
-    stat.counts[r.retardType] += 1;
-    stat.records.push(r);
-  });
-
-  return Array.from(statsMap.values()).sort((a, b) => a.lastName.localeCompare(b.lastName));
 }

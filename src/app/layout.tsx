@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Sorry I'm Late",
-  description: "Analyseur de retards scolaires",
+  title: "Discip-Link",
+  description: "Analyseur de faits disciplinaires",
 };
 
 export default function RootLayout({
