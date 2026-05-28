@@ -162,7 +162,7 @@ export default function Dashboard() {
   const [selectedClasse, setSelectedClasse] = useState<string>("Toutes");
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>("");
-  const [sortBy, setSortBy] = useState<"nom" | "total">("nom");
+  const [sortBy, setSortBy] = useState<"nom" | "total" | "niveau" | "classe">("nom");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -249,18 +249,33 @@ export default function Dashboard() {
       if (sortBy === "nom") {
         const comp = a.lastName.localeCompare(b.lastName);
         return sortOrder === "asc" ? comp : -comp;
-      } else {
-        const comp = a.total - b.total;
+      } else if (sortBy === "total") {
+        const aVal = selectedCategory ? (a.counts[selectedCategory] || 0) : a.total;
+        const bVal = selectedCategory ? (b.counts[selectedCategory] || 0) : b.total;
+        const comp = aVal - bVal;
+        if (comp !== 0) {
+          return sortOrder === "asc" ? comp : -comp;
+        }
+        return a.lastName.localeCompare(b.lastName);
+      } else if (sortBy === "niveau") {
+        const comp = a.niveau.localeCompare(b.niveau, undefined, { numeric: true });
+        if (comp !== 0) {
+          return sortOrder === "asc" ? comp : -comp;
+        }
+        return a.lastName.localeCompare(b.lastName);
+      } else if (sortBy === "classe") {
+        const comp = a.classe.localeCompare(b.classe, undefined, { numeric: true });
         if (comp !== 0) {
           return sortOrder === "asc" ? comp : -comp;
         }
         return a.lastName.localeCompare(b.lastName);
       }
+      return 0;
     });
     return sorted;
   }, [baseStudents, selectedCategory, searchQuery, sortBy, sortOrder]);
 
-  const handleSort = (field: "nom" | "total") => {
+  const handleSort = (field: "nom" | "total" | "niveau" | "classe") => {
     if (sortBy === field) {
       setSortOrder(sortOrder === "asc" ? "desc" : "asc");
     } else {
@@ -478,14 +493,46 @@ export default function Dashboard() {
                           )}
                         </div>
                       </th>
-                      <th className="px-6 py-4">Niveau</th>
-                      <th className="px-6 py-4">Classe</th>
+                      <th 
+                        className="px-6 py-4 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 transition-colors group"
+                        onClick={() => handleSort("niveau")}
+                      >
+                        <div className="flex items-center space-x-1">
+                          <span>Niveau</span>
+                          {sortBy === "niveau" ? (
+                            sortOrder === "asc" ? (
+                              <ChevronUp className="w-4 h-4 text-rose-500" />
+                            ) : (
+                              <ChevronDown className="w-4 h-4 text-rose-500" />
+                            )
+                          ) : (
+                            <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+                          )}
+                        </div>
+                      </th>
+                      <th 
+                        className="px-6 py-4 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 transition-colors group"
+                        onClick={() => handleSort("classe")}
+                      >
+                        <div className="flex items-center space-x-1">
+                          <span>Classe</span>
+                          {sortBy === "classe" ? (
+                            sortOrder === "asc" ? (
+                              <ChevronUp className="w-4 h-4 text-rose-500" />
+                            ) : (
+                              <ChevronDown className="w-4 h-4 text-rose-500" />
+                            )
+                          ) : (
+                            <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+                          )}
+                        </div>
+                      </th>
                       <th 
                         className="px-6 py-4 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 transition-colors text-center group"
                         onClick={() => handleSort("total")}
                       >
                         <div className="flex items-center justify-center space-x-1">
-                          <span>Total</span>
+                          <span>{selectedCategory ? `Total (${selectedCategory})` : "Total"}</span>
                           {sortBy === "total" ? (
                             sortOrder === "asc" ? (
                               <ChevronUp className="w-4 h-4 text-rose-500" />
@@ -528,13 +575,18 @@ export default function Dashboard() {
                             </td>
                             <td className="px-6 py-4 text-slate-600 dark:text-slate-300">{student.classe}</td>
                             <td className="px-6 py-4 text-center">
-                              <span className={`inline-flex items-center justify-center min-w-[3rem] px-2.5 py-1 rounded-lg text-sm font-bold ${
-                                student.total === 0
-                                  ? "bg-slate-100 text-slate-500 dark:bg-slate-800"
-                                  : "bg-orange-50 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400"
-                              }`}>
-                                {student.total}
-                              </span>
+                              {(() => {
+                                const displayedTotal = selectedCategory ? (student.counts[selectedCategory] || 0) : student.total;
+                                return (
+                                  <span className={`inline-flex items-center justify-center min-w-[3rem] px-2.5 py-1 rounded-lg text-sm font-bold ${
+                                    displayedTotal === 0
+                                      ? "bg-slate-100 text-slate-500 dark:bg-slate-800"
+                                      : "bg-orange-50 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400"
+                                  }`}>
+                                    {displayedTotal}
+                                  </span>
+                                );
+                              })()}
                             </td>
                           </tr>
 
