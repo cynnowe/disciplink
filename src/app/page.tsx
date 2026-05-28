@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo, Fragment } from "react";
-import { UploadCloud, Link as LinkIcon, Filter, ChevronDown, ChevronUp, Printer, CheckCircle, Search } from "lucide-react";
+import { UploadCloud, Link as LinkIcon, Filter, ChevronDown, ChevronUp, Printer, CheckCircle, Search, ArrowUpDown } from "lucide-react";
 import { parseExcelFile, filterRecords, ParsedData, StudentStats } from "@/lib/parser";
 import { format } from "date-fns";
 
@@ -162,6 +162,8 @@ export default function Dashboard() {
   const [selectedClasse, setSelectedClasse] = useState<string>("Toutes");
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [sortBy, setSortBy] = useState<"nom" | "total">("nom");
+  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -175,6 +177,8 @@ export default function Dashboard() {
       setSelectedCategory(null);
       setSearchQuery("");
       setExpandedStudent(null);
+      setSortBy("nom");
+      setSortOrder("asc");
     } catch (error) {
       console.error("Erreur lors de l'analyse du fichier :", error);
       alert("Une erreur s'est produite lors de la lecture du fichier Excel.");
@@ -239,8 +243,31 @@ export default function Dashboard() {
       const q = searchQuery.toLowerCase().trim();
       filtered = filtered.filter(s => s.nom.toLowerCase().includes(q));
     }
-    return filtered;
-  }, [baseStudents, selectedCategory, searchQuery]);
+    
+    const sorted = [...filtered];
+    sorted.sort((a, b) => {
+      if (sortBy === "nom") {
+        const comp = a.lastName.localeCompare(b.lastName);
+        return sortOrder === "asc" ? comp : -comp;
+      } else {
+        const comp = a.total - b.total;
+        if (comp !== 0) {
+          return sortOrder === "asc" ? comp : -comp;
+        }
+        return a.lastName.localeCompare(b.lastName);
+      }
+    });
+    return sorted;
+  }, [baseStudents, selectedCategory, searchQuery, sortBy, sortOrder]);
+
+  const handleSort = (field: "nom" | "total") => {
+    if (sortBy === field) {
+      setSortOrder(sortOrder === "asc" ? "desc" : "asc");
+    } else {
+      setSortBy(field);
+      setSortOrder(field === "total" ? "desc" : "asc");
+    }
+  };
 
   const handlePrintList = () => {
     if (!data) return;
@@ -432,12 +459,44 @@ export default function Dashboard() {
 
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm whitespace-nowrap">
-                  <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
+                  <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium select-none">
                     <tr>
-                      <th className="px-6 py-4">Élève</th>
+                      <th 
+                        className="px-6 py-4 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 transition-colors group"
+                        onClick={() => handleSort("nom")}
+                      >
+                        <div className="flex items-center space-x-1">
+                          <span>Élève</span>
+                          {sortBy === "nom" ? (
+                            sortOrder === "asc" ? (
+                              <ChevronUp className="w-4 h-4 text-rose-500" />
+                            ) : (
+                              <ChevronDown className="w-4 h-4 text-rose-500" />
+                            )
+                          ) : (
+                            <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+                          )}
+                        </div>
+                      </th>
                       <th className="px-6 py-4">Niveau</th>
                       <th className="px-6 py-4">Classe</th>
-                      <th className="px-6 py-4 text-center">Total</th>
+                      <th 
+                        className="px-6 py-4 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 transition-colors text-center group"
+                        onClick={() => handleSort("total")}
+                      >
+                        <div className="flex items-center justify-center space-x-1">
+                          <span>Total</span>
+                          {sortBy === "total" ? (
+                            sortOrder === "asc" ? (
+                              <ChevronUp className="w-4 h-4 text-rose-500" />
+                            ) : (
+                              <ChevronDown className="w-4 h-4 text-rose-500" />
+                            )
+                          ) : (
+                            <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+                          )}
+                        </div>
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
